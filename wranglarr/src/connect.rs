@@ -172,14 +172,20 @@ impl Link {
     }
 
     pub fn display(&self) -> String {
-        if self.dst.name != self.dst.kind {
-            return self.dst.name.clone();
-        }
-        if let Some((_, d)) = dl(&self.dst.kind) {
-            return d.into();
-        }
-        prowlarr_app(&self.dst.kind).map_or_else(|| self.dst.name.clone(), str::to_string)
+        entry_name(&self.dst)
     }
+}
+
+/// The name an entry for `dst` gets in the apps that link to it: its own name when it has
+/// one, otherwise its kind's (qBittorrent, NZBGet, Radarr, ...).
+pub fn entry_name(dst: &AppConfig) -> String {
+    if dst.name != dst.kind {
+        return dst.name.clone();
+    }
+    if let Some((_, d)) = dl(&dst.kind) {
+        return d.into();
+    }
+    prowlarr_app(&dst.kind).map_or_else(|| dst.name.clone(), str::to_string)
 }
 
 /// Every link between the given apps, in a fixed order.
