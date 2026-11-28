@@ -22,7 +22,7 @@ How to write an entry:
   do, not how the code changed.
 -->
 
-## 1.1.4 — not released yet
+## 1.1.4 — 2026-11-28
 
 ### Changed
 
