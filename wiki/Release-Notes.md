@@ -22,6 +22,21 @@ How to write an entry:
   do, not how the code changed.
 -->
 
+## 1.1.4 — not released yet
+
+### Changed
+
+- Built on Rust 1.100.0 and Alpine 3.24.
+
+### Fixed
+
+- **Email notifications sent with STARTTLS can't be tampered with before the
+  connection is encrypted.** Someone between wranglarr and your mail server
+  could make a message the server refused look sent, stop a notification from
+  going out, or make wranglarr use up memory. The email library is updated
+  (lettre 0.11.24). STARTTLS is the default for email channels; TLS (465) wasn't
+  affected.
+
 ## 1.1.3 — 2026-11-15
 
 ### New
