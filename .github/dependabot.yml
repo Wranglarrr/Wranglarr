@@ -15,6 +15,10 @@ updates:
       # wranglarr/Cargo.toml), raised by hand with it, and stable picks up new Rust
       # releases at run time
       - dependency-name: dtolnay/rust-toolchain
+    groups:
+      # every step of one workflow run must use the same codeql-action version
+      codeql:
+        patterns: [github/codeql-action*]
   # tests/requirements.txt, compiled with hashes from tests/requirements.in
   - package-ecosystem: pip
     directory: /tests

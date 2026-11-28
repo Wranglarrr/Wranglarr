@@ -11,6 +11,9 @@ ignore = [
   # comes in through webauthn-rs, which only verifies passkey signatures with public keys
   # (RS256), so there's no private key to leak. No fixed version exists yet.
   { id = "RUSTSEC-2023-0071", reason = "rsa only verifies with public keys here (webauthn-rs)" },
+  # chrono is unmaintained, not vulnerable. Wranglarr and croner both use it; croner 5 can
+  # use jiff instead, so the way off it is a move of our own date code to jiff.
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability" },
 ]
 
 [licenses]
