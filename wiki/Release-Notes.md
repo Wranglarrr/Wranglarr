@@ -36,6 +36,35 @@ How to write an entry:
   going out, or make wranglarr use up memory. The email library is updated
   (lettre 0.11.24). STARTTLS is the default for email channels; TLS (465) wasn't
   affected.
+- **Setting the download clients' login in the arrs leaves other hosts'
+  clients alone.** `./scripts/init.sh --auth` changed the login of any
+  qBittorrent or NZBGet entry in the arrs on the same port, such as a
+  seedbox's. Only the entries for this stack's own client are changed now.
+- **An external Prowlarr's own applications are left alone.** An indexer sync
+  took over an application that already had the name wranglarr uses (such as
+  "Radarr"), pointed it at this stack, and deleted it when the source was
+  turned off. The sync now reports the name as taken and changes nothing;
+  rename or delete the application in that Prowlarr to manage the arr from
+  here. An application an earlier version already took over stays managed by
+  wranglarr until you take the arr out of the source's arrs.
+- **An indexer source picked for arrs that aren't in the stack no longer goes
+  into every arr.** Through the API, a pick of only unknown arrs was saved as
+  "every arr"; it's refused now. A source picked for an arr that later left
+  the stack goes into no arr, and each sync's log names it.
+- **A backup folder inside an app's config folder, or a config folder inside
+  the backup folder, is refused.** The first copied its own earlier backups on
+  every run until the paths got too long; the second could delete the config
+  folder along with an old backup. The backup now stops and says the two
+  folders overlap.
+- **A backup no longer succeeds and then refuses to restore because of a file
+  name.** A file in an app's config whose name has a backslash or a control
+  character, or isn't UTF-8, went into the backup's checksums, and the restore
+  refused the whole backup. Such files are now listed as unreadable, and the
+  rest restores.
+- **An app whose API is down still has its config folder backed up.** Its
+  mounted config was left out; it's copied now, and the backup still shows the
+  app as failed. An arr's config still restores only from the arr's own backup,
+  which needs its API.
 
 ## 1.1.3 — 2026-11-15
 
