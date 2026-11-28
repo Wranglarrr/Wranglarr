@@ -74,8 +74,11 @@ than removed.
 For an external Prowlarr, a sync creates or updates an application per
 picked arr, using the arr's `url` from `wranglarr.toml` (for example
 `http://radarr:7878`), so that Prowlarr must be able to reach the arrs at that
-address. Prowlarr tests the application before saving. Un-picking an arr
-removes its application. Deleting the source leaves the applications in that
+address. Prowlarr tests the application before saving. An application you
+set up there yourself is never changed or removed: if it already has the
+name wranglarr would use, the sync reports it as a failure and leaves it
+alone; rename or delete it in that Prowlarr to manage the arr here.
+Un-picking an arr removes the application wranglarr created for it. Deleting the source leaves the applications in that
 Prowlarr; the run log says so, and you remove them there.
 
 A source saved for an arr that has since left the stack goes into no arr

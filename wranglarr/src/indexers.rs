@@ -771,7 +771,17 @@ impl Indexers {
                 } else {
                     app.name.clone()
                 };
-                if want {
+                if want && apps.contains_key(&name) && !mine.contains_key(&name) {
+                    // same name as one set up by hand: never redirect it here (nor delete it later)
+                    fails += 1;
+                    rl.append(format!(
+                        "{sname}: application '{name}' already exists and wasn't added by wranglarr; rename or \
+                         delete it in that Prowlarr to manage {} here",
+                        app.name
+                    ))
+                    .await;
+                    results.push(json!({"app": app.name, "indexer": sname, "action": "failed", "error": "name taken"}));
+                } else if want {
                     let done: Result<&str> = async {
                         let mut body = match apps.get(&name) {
                             Some(cur) => cur.clone(),
