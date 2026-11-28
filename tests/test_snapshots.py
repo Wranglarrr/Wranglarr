@@ -35,6 +35,9 @@ def env(tmp_path_factory):
     (rad / "config.xml").write_text(f"<Config><ApiKey>{ARR_KEY}</ApiKey></Config>")
     (rad / "radarr.db").write_text("LIVE-INCONSISTENT")
     (rad / "MediaCover/1/poster.jpg").write_bytes(b"x" * 5000)
+    down = tmp / "down"                                    # a Radarr whose API is down
+    down.mkdir()
+    (down / "config.xml").write_text(f"<Config><ApiKey>{ARR_KEY}</ApiKey></Config>")
     perms = tmp / "perms"                                  # files wranglarr can't read
     (perms / "sub").mkdir(parents=True)
     (perms / "a.xml").write_text("x")
@@ -46,11 +49,12 @@ def env(tmp_path_factory):
                                         username="admin", password="qbpass", config_dir=str(live), container="qbittorrent")]) \
         + suite_toml("media", [dict(name="radarr", kind="radarr", url=arr.url, api_key=ARR_KEY, config_dir=str(rad))]) \
         + suite_toml("perms", [dict(name="radarr2", kind="radarr", url=arr.url, api_key=ARR_KEY, config_dir=str(perms))]) \
+        + suite_toml("down", [dict(name="radarr8", kind="radarr", url=arr.url, api_key=ARR_KEY, config_dir=str(down))]) \
         + suite_toml("c7", [dict(name="radarr7", kind="radarr", url=arr.url, api_key_file=f"{tmp}/missing/config.xml",
                                  container="radarr")])
     srv = Server(tmp, toml).start()
     c = srv.client()
-    yield type("Env", (), dict(tmp=tmp, live=live, store=tmp / "store", dock=dock, c=c, ctx={}))
+    yield type("Env", (), dict(tmp=tmp, live=live, store=tmp / "store", dock=dock, arr=arr, c=c, ctx={}))
     c.close()
     os.chmod(perms / "secret.xml", 0o644)
     os.chmod(perms / "sub", 0o755)
@@ -97,6 +101,28 @@ def test_sqlite_mode_overlay(env):
     cfg = env.store / "media" / m["version"] / "radarr/config"
     assert (cfg / "radarr.db").read_bytes() == b"SQLite format 3\x00CONSISTENT"
     assert not (cfg / "MediaCover").exists() and not (cfg / "logs").exists() and (cfg / "config.xml").exists()
+
+
+def test_config_is_copied_while_the_api_is_down(env):
+    """The app's API answering 503 doesn't keep its readable /config out of the backup: the
+    files are copied, the failure is recorded, and the config can't be restored from them."""
+    env.arr.fault(prefix="/api", status=503)
+    try:
+        r, m = backup(env.c, "down")
+    finally:
+        env.arr.clear_faults()
+    assert r["status"] == "failed", r["log"]
+    app = m["apps"]["radarr8"]
+    assert any(e.startswith("status: ") for e in app["errors"]), app
+    assert app["config_zip"] is None, app
+    snap = app["config_snapshot"]
+    assert snap and snap["files"] == 1, app
+    vdir = env.store / "down" / m["version"]
+    assert files_under(vdir / "radarr8/config") == ["config.xml"]
+    check_sums(vdir, snap["checksums"])
+    rid = env.c.post(f"/api/suites/down/versions/{m['version']}/restore", json={"app": "radarr8"}).json()["run"]
+    rr = wait_run(env.c, rid)
+    assert rr["status"] == "failed" and "missing its backup" in rr["log"], rr["log"]
 
 
 def test_restore_download_client(env):

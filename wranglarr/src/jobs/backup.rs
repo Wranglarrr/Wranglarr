@@ -146,11 +146,13 @@ impl App {
         }
         let client = self.app_status(rl, app, &mut entry, &mut p).await;
         entry.databases = self.dump_databases(rl, app, vdir, &mut p).await;
-        if let Some(c) = client {
-            let zip =
-                if app.is_config_dir() { None } else { self.capture_zip(rl, app, &c, vdir, &mut entry, &mut p).await };
-            self.copy_config(rl, app, vdir, zip, &mut entry, &mut p).await;
-        }
+        let zip = match &client {
+            Some(c) if !app.is_config_dir() => self.capture_zip(rl, app, c, vdir, &mut entry, &mut p).await,
+            _ => None,
+        };
+        // the mounted /config is read whether or not the app answered: an app whose API is
+        // down (its failure already noted) still has its files in the backup
+        self.copy_config(rl, app, vdir, zip, &mut entry, &mut p).await;
         entry.errors = p.notes;
         (entry, p.failed)
     }
