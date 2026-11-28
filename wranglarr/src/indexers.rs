@@ -209,10 +209,15 @@ pub fn items_with(src: &Source, trackers: Option<&[(String, String)]>) -> Vec<It
     }
 }
 
-/// Does this source go into this arr?
+/// The arrs a source was picked for; [] = every arr.
+fn picked(src: &Source) -> Vec<&str> {
+    src.get("apply_to").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
+}
+
+/// Does this source go into this arr? A pick naming only arrs that have left
+/// the stack goes into none.
 pub fn applies(src: &Source, app: &AppConfig) -> bool {
-    let to: Vec<&str> =
-        src.get("apply_to").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let to = picked(src);
     s_enabled(src) && (to.is_empty() || to.contains(&app.name.as_str()))
 }
 
@@ -310,8 +315,14 @@ impl Indexers {
                 "that Prowlarr is part of this stack; wranglarr already registers the arrs in it",
             ));
         }
+        // refused rather than dropped: [] means every arr, so dropping would widen the pick
         let known: HashSet<String> = self.targets().into_iter().map(|a| a.name).collect();
-        let apply_to: Vec<String> = data.apply_to.iter().filter(|x| known.contains(*x)).cloned().collect();
+        let unknown: Vec<String> =
+            data.apply_to.iter().filter(|x| !known.contains(*x)).map(|x| format!("{x:?}")).collect();
+        if !unknown.is_empty() {
+            return Err(Error::invalid(format!("apply_to: no arr named {} here", unknown.join(", "))));
+        }
+        let apply_to = data.apply_to.clone();
         let (data, typ, name, url) = (data.clone(), typ.to_owned(), name.to_owned(), url.to_owned());
         self.app.state().write(move |tx| merge_source(tx, &data, &typ, &name, &url, apply_to)).await
     }
@@ -560,6 +571,18 @@ impl Indexers {
         // app -> indexer name -> (source index, item); None: keep as it is
         let mut wanted: IndexMap<String, IndexMap<String, Option<(usize, Item)>>> =
             targets.iter().map(|a| (a.name.clone(), IndexMap::new())).collect();
+        for s in srcs.iter().filter(|s| s_enabled(s)) {
+            // a stored pick of an arr that has left the stack goes into no arr, not every arr
+            let gone: Vec<&str> = picked(s).into_iter().filter(|n| !targets.iter().any(|a| a.name == *n)).collect();
+            if !gone.is_empty() {
+                rl.append(format!(
+                    "{}: picked for {}, no longer in this stack; edit the source to pick its arrs again",
+                    s_str(s, "name"),
+                    gone.join(", ")
+                ))
+                .await;
+            }
+        }
         for (si, s) in srcs.iter().enumerate() {
             if s_str(s, "type") == PROWLARR_SOURCE || !s_enabled(s) {
                 continue;
@@ -981,6 +1004,9 @@ mod tests {
         let mut off = s.clone();
         off.insert("enabled".into(), json!(false));
         assert!(!applies(&off, &app("radarr")));
+        let gone = src(json!({"apply_to": ["removed"]}));
+        assert!(!applies(&gone, &app("radarr")), "a pick of arrs no longer here goes into none, not all");
+        assert!(applies(&src(json!({"apply_to": []})), &app("radarr")));
         assert_eq!(public(&src(json!({"type": "odd"})))["type_label"], "odd");
     }
 

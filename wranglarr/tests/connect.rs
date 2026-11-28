@@ -628,11 +628,11 @@ async fn indexer_sources_are_pushed() {
         .post(
             "/api/indexers/sources",
             json!({"id": sid, "type": "torznab", "name": "T", "url": "http://tracker/api",
-                                              "api_key": "", "apply_to": ["radarr", "nope"]}),
+                                              "api_key": "", "apply_to": ["radarr"]}),
         )
         .await;
     assert_eq!(code, 202);
-    assert_eq!(j["source"]["apply_to"], json!(["radarr"]), "unknown arrs dropped");
+    assert_eq!(j["source"]["apply_to"], json!(["radarr"]));
     let (status, _, log) = s.wait(&j["run"]).await;
     assert_eq!(status, "ok", "{log}");
     assert!(log.contains("sonarr: removed 'T' (no longer selected)"), "{log}");
@@ -694,6 +694,37 @@ async fn indexer_sources_are_pushed() {
     assert_eq!((code, j), (404, json!({"error": "no such source"})));
     let (_, j) = s.post("/api/indexers/sources", json!({"type": "torznab", "name": "j", "url": "http://x"})).await;
     assert_eq!(j, json!({"error": r#"a source named "j" exists"#}));
+}
+
+#[tokio::test]
+async fn a_source_picked_for_an_unknown_arr_is_refused() {
+    // [] means every arr, so dropping the unknown names would widen the pick
+    let (radarr, rs) = mock_arr(&[("indexer", vec![indexer_schema("Torznab")])]).await;
+    let s = svc(&[("radarr", "radarr", &radarr, "api_key = \"rk\"")], true).await;
+    for (pick, msg) in [
+        (json!(["nope"]), "apply_to: no arr named \"nope\" here"),
+        (json!(["radarr", "nope", "gone"]), "apply_to: no arr named \"nope\", \"gone\" here"),
+    ] {
+        let body = json!({"type": "torznab", "name": "T", "url": "http://tracker/api", "apply_to": pick});
+        assert_eq!(s.post("/api/indexers/sources", body).await, (400, json!({"error": msg})));
+    }
+    let srcs: Option<Vec<Value>> = s.app.state().get("indexers:sources").await.expect("db");
+    assert!(srcs.unwrap_or_default().is_empty(), "nothing saved");
+    assert!(lock(&rs).resources.get("indexer").is_none_or(Vec::is_empty), "nothing pushed");
+
+    // stored for an arr that has since left the stack: it goes into no arr, and the run says so
+    let src = json!([{"id": "ab12", "type": "torznab", "name": "T", "url": "http://tracker/api", "api_key": "",
+                      "apply_to": ["gone"], "enabled": true, "priority": 25, "min_seeders": 1}]);
+    s.app.state().put("indexers:sources", &src).await.expect("db");
+    let (_, j) = s.post("/api/indexers/sync", json!(null)).await;
+    let (status, _, log) = s.wait(&j["run"]).await;
+    assert!(lock(&rs).resources.get("indexer").is_none_or(Vec::is_empty), "{status}: {log}");
+    assert!(
+        log.contains("T: picked for gone, no longer in this stack; edit the source to pick its arrs again"),
+        "{log}"
+    );
+    let (_, st) = s.get("/api/indexers").await;
+    assert_eq!(st["sources"][0]["cells"], json!({"radarr": "off"}));
 }
 
 // ---- downloads ------------------------------------------------------------------------------

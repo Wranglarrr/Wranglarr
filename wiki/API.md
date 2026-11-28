@@ -508,7 +508,7 @@ A source. Leave `id` out to add one; send it to change one. A blank
 - `name`: 1-60 letters, digits, spaces and `. _ ( ) - + &`; unique.
 - `url`: `http://` or `https://`.
 - `api_key`: required, except for `torznab`.
-- `apply_to`: arr names; `[]` means every arr.
+- `apply_to`: arr names; `[]` means every arr. A name that isn't an arr in this stack is a 400.
 - `priority`: 1-50. `min_seeders`: for torrent indexers, `0` or more (default `1`).
 - `torrents`: NZBHydra2 only: also add its Torznab feed.
 

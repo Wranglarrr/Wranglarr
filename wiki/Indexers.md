@@ -78,6 +78,9 @@ address. Prowlarr tests the application before saving. Un-picking an arr
 removes its application. Deleting the source leaves the applications in that
 Prowlarr; the run log says so, and you remove them there.
 
+A source saved for an arr that has since left the stack goes into no arr
+(not every arr), and each sync's log names it until you edit the source.
+
 At startup, if any sources exist, a background thread waits (up to 10
 minutes) for the arrs to answer and runs a sync if some arr lacks indexers it
 should have, for example an arr you just enabled.
@@ -97,7 +100,8 @@ POST   /api/indexers/sync                            -> {"run": id}
 
 `SourceIn`: `{"id": "", "type": "torznab"|"newznab"|"jackett"|"nzbhydra"|"prowlarr", "name": "…", "url": "…", "api_key": "", "apply_to": [], "enabled": true, "priority": 25, "min_seeders": 1, "torrents": false}`.
 An empty `id` adds a source, an existing one edits it; `apply_to` is a list
-of arr app names, `[]` for every arr. A validation error is a 400. If
+of arr app names, `[]` for every arr. A name that isn't an arr in this stack
+is refused, since dropping it could leave `[]`. A validation error is a 400. If
 another system run is in progress, save and delete still apply and return
 `"run": null`; the sync starts by itself once that run ends. `POST
 /api/indexers/sync` returns 409.
