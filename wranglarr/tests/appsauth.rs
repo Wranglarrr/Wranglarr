@@ -212,6 +212,8 @@ struct Stack {
     state: S,
     dir: tempfile::TempDir,
     config: PathBuf,
+    /// the qBittorrent mock's address
+    qb: String,
 }
 
 /// Fresh mocks and a wranglarr.toml pointing at them.
@@ -277,7 +279,7 @@ api_key = "sabkey"
     std::fs::create_dir_all(dir.path().join("state")).expect("mkdir");
     let config = dir.path().join("wranglarr.toml");
     std::fs::write(&config, toml).expect("toml");
-    Stack { state, dir, config }
+    Stack { state, dir, config, qb }
 }
 
 struct Out {
@@ -350,6 +352,23 @@ apps-auth: 1 app(s) failed; fix the cause and re-run: ./scripts/init.sh --auth
     assert_eq!(o.code, 1);
     assert!(o.stdout.starts_with("apps-auth: mode apps, login \"me\": qbittorrent, nzbget\n"), "{}", o.stdout);
     assert_eq!(o.report["apps"].as_object().map(|a| a.len()), Some(5));
+}
+
+#[tokio::test]
+async fn another_qbittorrent_on_the_same_port_keeps_its_login() {
+    // a second qBittorrent entry, someone else's on another host: that it uses the
+    // same port (8080 is every qBittorrent's default) doesn't make it this stack's
+    let st = stack("me").await;
+    let qb = url::Url::parse(&st.qb).expect("qbittorrent url");
+    let seedbox = json!({"id": 5, "name": "Seedbox", "implementation": "QBittorrent",
+        "fields": [{"name": "host", "value": "seedbox.example"}, {"name": "port", "value": qb.port()},
+                   {"name": "username", "value": "friend"}, {"name": "password", "value": "********"}]});
+    lock(&st.state).dl.push(seedbox.clone());
+    let o = run(&rust(), &st, APPS, &["--only", "clients", "--wait=0"]).await;
+    assert!(o.stdout.contains("apps-auth: radarr: updated its qbittorrent login\n"), "{}", o.stdout);
+    let s = lock(&st.state);
+    assert_eq!(s.calls, vec!["put downloadclient 3"], "{}", o.stdout);
+    assert_eq!(s.dl.iter().find(|d| d["id"] == 5), Some(&seedbox));
 }
 
 #[tokio::test]

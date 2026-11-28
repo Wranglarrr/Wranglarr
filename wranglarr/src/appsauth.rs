@@ -96,10 +96,13 @@ enum Stop {
 /// qBittorrent's or NZBGet's login changed: update its entry in every arr and Prowlarr (they log in with it).
 pub async fn fix_client_entries(cfg_apps: &[AppConfig], client: &AppConfig, wait: f64) -> R<Vec<String>> {
     let imp = env_client(client).unwrap_or("");
-    // two clients can share an implementation (Weaver is an NZBGet to the arrs): only this one's
-    // entries, by its address (localhost when the arr shares its network)
+    // two clients can share an implementation (Weaver is an NZBGet to the arrs), and other
+    // hosts' clients can be in the arrs too: only this one's entries, found the way connect
+    // finds them (by the name it gives them, or by the host and port it writes)
     let at = url::Url::parse(&client.url).ok();
-    let host = at.as_ref().and_then(|u| u.host_str().map(str::to_lowercase)).unwrap_or_default();
+    let name = crate::connect::entry_name(client);
+    let mut hosts = vec!["localhost".to_string(), client.name.to_lowercase()];
+    hosts.extend(at.as_ref().and_then(|u| u.host_str().map(str::to_lowercase)));
     let port = at.as_ref().and_then(url::Url::port_or_known_default);
     let (u, p) = crate::service::credentials(client).await;
     let mut out = vec![];
@@ -128,7 +131,7 @@ pub async fn fix_client_entries(cfg_apps: &[AppConfig], client: &AppConfig, wait
                 if dc.get("implementation").and_then(Value::as_str) != Some(imp) {
                     continue;
                 }
-                if !ours_at(&f("host")?, &f("port")?, &host, port) {
+                if !ours(dc.get("name").unwrap_or(&Value::Null), &f("host")?, &f("port")?, &name, &hosts, port) {
                     continue;
                 }
                 if fu.as_str() == Some(u.as_str()) && !(fp.is_null() || fp.as_str() == Some("")) {
@@ -166,16 +169,28 @@ pub async fn fix_client_entries(cfg_apps: &[AppConfig], client: &AppConfig, wait
     Ok(out)
 }
 
-/// Whether an arr's download-client entry at `entry_host:entry_port` can be the client at
-/// `host:port`: the same host or the same port (a port it doesn't show doesn't rule it out).
-/// Clients sharing an implementation listen on different ports.
-fn ours_at(entry_host: &Value, entry_port: &Value, host: &str, port: Option<u16>) -> bool {
-    let same_host = entry_host.as_str().is_some_and(|h| !host.is_empty() && h.eq_ignore_ascii_case(host));
+/// Whether an arr's download-client entry is the client's own: it has the name connect
+/// gives it, or one of the hosts connect writes (`hosts`: the client's address, or localhost
+/// when the arr shares its network) and the client's port (a port it doesn't show doesn't
+/// rule it out). A client sharing the implementation, or another host's client on the same
+/// default port, keeps its own login.
+fn ours(
+    entry_name: &Value,
+    entry_host: &Value,
+    entry_port: &Value,
+    name: &str,
+    hosts: &[String],
+    port: Option<u16>,
+) -> bool {
+    if entry_name.as_str() == Some(name) {
+        return true;
+    }
+    let same_host = entry_host.as_str().is_some_and(|h| hosts.iter().any(|x| h.eq_ignore_ascii_case(x)));
     let same_port = match (entry_port.as_u64(), port) {
         (Some(e), Some(p)) => e == u64::from(p),
         _ => true,
     };
-    same_host || same_port
+    same_host && same_port
 }
 
 // ---- main ---------------------------------------------------------------------------------
@@ -386,13 +401,25 @@ mod tests {
     fn tells_clients_with_one_implementation_apart() {
         let h = |s: &str| json!(s);
         let p = |n: u16| json!(n);
-        // NZBGet's own entry, by name or (sharing the arr's network) by localhost
-        assert!(ours_at(&h("nzbget"), &p(6789), "nzbget", Some(6789)));
-        assert!(ours_at(&h("localhost"), &p(6789), "nzbget", Some(6789)));
+        let nzb = ["localhost".to_string(), "nzbget".to_string()];
+        let other = h("Some client");
+        // NZBGet's own entry, by its host or (sharing the arr's network) by localhost
+        assert!(ours(&other, &h("nzbget"), &p(6789), "NZBGet", &nzb, Some(6789)));
+        assert!(ours(&other, &h("LocalHost"), &p(6789), "NZBGet", &nzb, Some(6789)));
         // Weaver's entry is an "Nzbget" too, on its own port: never NZBGet's login
-        assert!(!ours_at(&h("weaver"), &p(9090), "nzbget", Some(6789)));
-        assert!(!ours_at(&h("localhost"), &p(9090), "nzbget", Some(6789)));
-        // an entry that shows no port isn't ruled out
-        assert!(ours_at(&h("qbittorrent"), &Value::Null, "127.0.0.1", Some(8090)));
+        assert!(!ours(&h("Weaver"), &h("weaver"), &p(9090), "NZBGet", &nzb, Some(6789)));
+        assert!(!ours(&h("Weaver"), &h("localhost"), &p(9090), "NZBGet", &nzb, Some(6789)));
+        // an entry that shows no port isn't ruled out by it
+        assert!(ours(&other, &h("nzbget"), &Value::Null, "NZBGet", &nzb, Some(6789)));
+        // by the name connect gives it, wherever it points
+        assert!(ours(&h("NZBGet"), &h("10.0.0.5"), &p(6789), "NZBGet", &nzb, Some(6789)));
+    }
+
+    #[test]
+    fn another_hosts_client_on_the_same_port_isnt_ours() {
+        let qb = ["localhost".to_string(), "qbittorrent".to_string()];
+        let (name, host, port) = (json!("Seedbox"), json!("seedbox.example"), json!(8080));
+        assert!(!ours(&name, &host, &port, "qBittorrent", &qb, Some(8080)));
+        assert!(!ours(&name, &host, &Value::Null, "qBittorrent", &qb, Some(8080)));
     }
 }
