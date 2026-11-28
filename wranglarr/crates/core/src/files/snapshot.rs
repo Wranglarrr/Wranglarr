@@ -48,6 +48,23 @@ fn sqlite_copy(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `path` with its links resolved, for a path that may not exist yet: its nearest
+/// existing ancestor, resolved, plus the rest.
+fn resolved(path: &Path) -> Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    let mut rest = vec![];
+    for a in path.ancestors() {
+        if let Ok(r) = fs::canonicalize(a) {
+            if rest.iter().any(|c: &Component| !matches!(c, Component::Normal(_))) {
+                return Err(Error::invalid(format!("{}: unsafe backup path", path.display())));
+            }
+            return Ok(rest.iter().rev().fold(r, |p, c| p.join(c)));
+        }
+        rest.extend(a.components().next_back());
+    }
+    Err(Error::invalid(format!("{}: no such folder", path.display())))
+}
+
 /// Copy `src` -> `app_dir/config` (natural layout) and write `app_dir/config.sha256`.
 pub fn snapshot_config(
     name: &str,
@@ -66,6 +83,16 @@ pub fn snapshot_config(
     let dest = app_dir.join("config");
     if fs::symlink_metadata(&dest).is_ok_and(|m| m.is_symlink()) {
         return Err(Error::invalid("symlinks are not allowed in backup paths"));
+    }
+    // the copy inside the folder it copies would copy itself on each run, and the
+    // folder inside the copy would be deleted with the old copy
+    let (s, d) = (resolved(src)?, resolved(&dest)?);
+    if d.starts_with(&s) || s.starts_with(&d) {
+        return Err(Error::invalid(format!(
+            "{name}: the backup folder {} and the config folder {} overlap; keep backups outside the app's config",
+            dest.display(),
+            src.display()
+        )));
     }
     if dest.exists() {
         fs::remove_dir_all(&dest)?;
@@ -371,6 +398,38 @@ mod tests {
         )
         .expect("sums");
         assert!(verify_snapshot(&app).is_err());
+    }
+
+    #[test]
+    fn a_backup_folder_overlapping_the_config_folder_is_refused_before_anything_is_written() {
+        let t = tempfile::tempdir().expect("tmp");
+        let src = t.path().join("cfg");
+        fs::create_dir_all(&src).expect("mkdir");
+        fs::write(src.join("config.xml"), "x").expect("w");
+        // the backups stored inside the folder they copy: each run would copy the last
+        let inside = src.join("backups/v1/app");
+        let e = snapshot_config("app", &ARR_SPEC, &src, &inside, None).expect_err("dest inside src");
+        assert!(e.to_string().contains("overlap"), "{e}");
+        assert!(!src.join("backups").exists(), "nothing created");
+        // the same through a symlink to the config folder
+        std::os::unix::fs::symlink(&src, t.path().join("link")).expect("link");
+        let e = snapshot_config("app", &ARR_SPEC, &src, &t.path().join("link/b/app"), None).expect_err("via link");
+        assert!(e.to_string().contains("overlap"), "{e}");
+        assert!(!src.join("b").exists(), "nothing created");
+        // the config folder inside the copy: clearing the old copy would delete it
+        let app = t.path().join("snap/app");
+        let live = app.join("config/live");
+        fs::create_dir_all(&live).expect("mkdir");
+        fs::write(live.join("settings.json"), "{}").expect("w");
+        let e = snapshot_config("app", &ARR_SPEC, &live, &app, None).expect_err("src inside dest");
+        assert!(e.to_string().contains("overlap"), "{e}");
+        assert!(live.join("settings.json").is_file(), "the config folder is left alone");
+        // the copy is the config folder itself
+        let e = snapshot_config("app", &ARR_SPEC, &app.join("config"), &app, None).expect_err("same folder");
+        assert!(e.to_string().contains("overlap"), "{e}");
+        assert!(live.join("settings.json").is_file());
+        // side by side is fine
+        snapshot_config("app", &ARR_SPEC, &src, &t.path().join("other/app"), None).expect("separate folders");
     }
 
     #[test]
