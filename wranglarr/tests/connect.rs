@@ -727,6 +727,47 @@ async fn a_source_picked_for_an_unknown_arr_is_refused() {
     assert_eq!(st["sources"][0]["cells"], json!({"radarr": "off"}));
 }
 
+#[tokio::test]
+async fn an_external_prowlarr_leaves_a_hand_made_application_alone() {
+    let (radarr, _) = mock_arr(&[("indexer", vec![indexer_schema("Torznab")])]).await;
+    let (ext, es) = mock_arr(&[("applications", vec![app_schema("Radarr")])]).await;
+    let mine = json!({"id": 5, "name": "Radarr", "implementation": "Radarr", "syncLevel": "addOnly",
+                      "fields": [{"name": "baseUrl", "value": "http://elsewhere:7878"},
+                                 {"name": "apiKey", "value": "theirs"},
+                                 {"name": "prowlarrUrl", "value": "http://prowlarr:9696"}]});
+    lock(&es).resources.insert("applications".into(), vec![mine.clone()]);
+    let s = svc(&[("radarr", "radarr", &radarr, "api_key = \"rk\"")], true).await;
+
+    let (code, j) =
+        s.post("/api/indexers/sources", json!({"type": "prowlarr", "name": "P", "url": &ext, "api_key": "pk"})).await;
+    assert_eq!(code, 202, "{j}");
+    let sid = j["source"]["id"].as_str().expect("id").to_string();
+    let (status, _, log) = s.wait(&j["run"]).await;
+    assert_eq!(status, "partial", "{log}");
+    assert!(
+        log.contains(
+            "P: application 'Radarr' already exists and wasn't added by wranglarr; rename or delete it in \
+                      that Prowlarr to manage radarr here"
+        ),
+        "{log}"
+    );
+    assert_eq!(lock(&es).resources["applications"], vec![mine.clone()], "not redirected to this stack");
+    assert!(!lock(&es).calls.iter().any(|c| c.starts_with("PUT ")), "{:?}", lock(&es).calls);
+    let pushed: Value = s.app.state().get("indexers:pushed").await.expect("db").expect("stored");
+    assert_eq!(pushed[format!("prowlarr:{sid}")], json!({}), "not recorded as wranglarr's");
+
+    // turning the source off doesn't delete it either
+    let (code, j) = s
+        .post(
+            "/api/indexers/sources",
+            json!({"id": sid, "type": "prowlarr", "name": "P", "url": &ext, "api_key": "", "enabled": false}),
+        )
+        .await;
+    assert_eq!(code, 202, "{j}");
+    let (_, _, log) = s.wait(&j["run"]).await;
+    assert_eq!(lock(&es).resources["applications"], vec![mine], "{log}");
+}
+
 // ---- downloads ------------------------------------------------------------------------------
 
 #[tokio::test]
