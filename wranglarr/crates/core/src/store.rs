@@ -36,14 +36,21 @@ pub fn valid_name(name: &str) -> bool {
 /// Check an untrusted relative path before it reaches a filesystem or CLI.
 /// Reject symlinks at every level, including the final file; restored snapshots
 /// must contain their data rather than references into the live filesystem.
-pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
+/// A relative path [`checked_path`] accepts: plain names only, with no backslash
+/// or control character. A backup records only names that pass, so it can check
+/// everything it wrote.
+pub fn safe_relative(relative: &str) -> bool {
     let rel = Path::new(relative);
-    if relative.is_empty()
+    !(relative.is_empty()
         || relative.contains('\\')
         || relative.chars().any(char::is_control)
         || rel.components().any(|c| !matches!(c, Component::Normal(_)))
-        || rel.is_absolute()
-    {
+        || rel.is_absolute())
+}
+
+pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
+    let rel = Path::new(relative);
+    if !safe_relative(relative) {
         return Err(Error::invalid("unsafe backup path"));
     }
     let mut path = root.to_path_buf();

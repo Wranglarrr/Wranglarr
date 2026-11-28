@@ -65,6 +65,16 @@ fn resolved(path: &Path) -> Result<PathBuf> {
     Err(Error::invalid(format!("{}: no such folder", path.display())))
 }
 
+/// A short reason the name of `rel` can't go into a backup, if it can't: the
+/// checksums would record a path a restore refuses to check.
+fn uncheckable(rel: &Path) -> Option<&'static str> {
+    match rel.to_str() {
+        None => Some("its name isn't UTF-8"),
+        Some(s) if !crate::store::safe_relative(s) => Some("its name has a backslash or a control character"),
+        Some(_) => None,
+    }
+}
+
 /// Copy `src` -> `app_dir/config` (natural layout) and write `app_dir/config.sha256`.
 pub fn snapshot_config(
     name: &str,
@@ -125,6 +135,11 @@ pub fn snapshot_config(
             let rel = rroot.join(e.file_name());
             let sp = e.path();
             let Ok(ft) = e.file_type() else { continue };
+            if let Some(why) = uncheckable(&rel) {
+                let slash = if ft.is_dir() { "/" } else { "" };
+                unreadable.push(format!("{}{slash} ({why})", rel_str(&rel).escape_debug()));
+                continue;
+            }
             if ft.is_dir() {
                 let rs = rel_str(&rel);
                 if skipped(&rel, true, &spec.rules) || under(&rs, &rules.skip).is_some() {
@@ -167,14 +182,7 @@ pub fn snapshot_config(
         for i in 0..z.len() {
             let mut m = z.by_index(i).map_err(|e| Error::invalid(format!("{}: {e}", zp.display())))?;
             let fname = m.name().map_err(|e| Error::invalid(format!("{}: {e}", zp.display())))?.to_string();
-            let p = Path::new(&fname);
-            if m.is_dir()
-                || m.is_symlink()
-                || fname.contains('\\')
-                || fname.chars().any(char::is_control)
-                || p.is_absolute()
-                || p.components().any(|c| !matches!(c, Component::Normal(_)))
-            {
+            if m.is_dir() || m.is_symlink() || !crate::store::safe_relative(&fname) {
                 continue;
             }
             let target = dest.join(zip_layout(&spec.rules, &fname));
@@ -193,9 +201,14 @@ pub fn snapshot_config(
     let app_name = app_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (mut files, mut total, mut lines) = (0u64, 0u64, String::new());
     for p in &all {
+        let relp = p.strip_prefix(&dest).unwrap_or(p);
+        if let Some(why) = uncheckable(relp) {
+            // what the walk and the overlay let in must be what verify_snapshot accepts
+            return Err(Error::internal(format!("{name}: {} in the copy: {why}", rel_str(relp).escape_debug())));
+        }
         files += 1;
         total += fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-        let rel = rel_str(p.strip_prefix(&dest).unwrap_or(p));
+        let rel = rel_str(relp);
         // paths relative to the version folder: `sha256sum -c */config.sha256` from there
         lines.push_str(&format!("{}  {app_name}/config/{rel}\n", sha256(p)?));
     }
@@ -430,6 +443,25 @@ mod tests {
         assert!(live.join("settings.json").is_file());
         // side by side is fine
         snapshot_config("app", &ARR_SPEC, &src, &t.path().join("other/app"), None).expect("separate folders");
+    }
+
+    #[test]
+    fn a_name_a_restore_cannot_check_is_reported_and_the_snapshot_still_verifies() {
+        use std::os::unix::ffi::OsStrExt;
+        let t = tempfile::tempdir().expect("tmp");
+        let src = t.path().join("cfg");
+        fs::create_dir_all(src.join("dir\\x")).expect("mkdir");
+        fs::write(src.join("config.xml"), "x").expect("w");
+        fs::write(src.join("a\\b.txt"), "backslash").expect("w");
+        fs::write(src.join("line\nbreak"), "control").expect("w");
+        fs::write(src.join(std::ffi::OsStr::from_bytes(b"bad\xff")), "not UTF-8").expect("w");
+        fs::write(src.join("dir\\x/inner"), "under a backslash folder").expect("w");
+        let app = t.path().join("snap/app");
+        let snap = snapshot_config("app", &ARR_SPEC, &src, &app, None).expect("snapshot");
+        assert_eq!(snap.files, 1, "{snap:?}");
+        assert_eq!(snap.unreadable.len(), 4, "{snap:?}");
+        assert!(snap.unreadable.iter().all(|u| !u.contains('\n')), "{snap:?}");
+        verify_snapshot(&app).expect("a snapshot taken without errors verifies");
     }
 
     #[test]
