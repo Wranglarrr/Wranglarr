@@ -67,7 +67,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - run: cargo test --workspace --locked
         if: ${{ !inputs.skip }}
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         if: ${{ !inputs.skip }}
         with:
           manifest-path: wranglarr/Cargo.toml
