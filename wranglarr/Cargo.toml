@@ -29,7 +29,7 @@ lettre = { version = "0.11.23", default-features = false, features = ["smtp-tran
 indexmap = { version = "2.14.2", features = ["serde"] }
 mime_guess = "2.0.5"
 minijinja = { version = "3.0.4", features = ["json", "urlencode", "loop_controls", "serde", "preserve_order"] }
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 rand = "0.10"
 regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "multipart", "query", "form"] }
