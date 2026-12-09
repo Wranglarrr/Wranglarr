@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     find . -path ./target -prune -o -type f -exec touch {} + && \
     cargo build --release --locked && cp target/release/wranglarr /wranglarr
 
-FROM alpine:3.24@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 # pg_dump / pg_restore / psql matching the Postgres 17 server in compose.yaml
 RUN apk add --no-cache postgresql17-client tzdata ca-certificates
 COPY --from=build /wranglarr /usr/local/bin/wranglarr
