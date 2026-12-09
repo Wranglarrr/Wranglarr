@@ -2,7 +2,7 @@
 # embedded) on Alpine with the Postgres 17 client tools.
 #   docker build -t wranglarr:local wranglarr
 # pinned by tag and digest; Dependabot (.github/dependabot.yml) proposes the updates
-FROM rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
+FROM rust:1.100.1-alpine3.24@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS build
 RUN apk add --no-cache musl-dev openssl-dev openssl-libs-static pkgconf
 ENV OPENSSL_STATIC=1
 WORKDIR /src
