@@ -16,7 +16,7 @@ axum = "0.8.9"
 bytes = "1.12.1"
 chrono = "0.4.45"
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
-croner = "4.0.2"
+croner = "5.1.0"
 data-encoding = "2.11"
 futures = "0.3.34"
 glob = "0.3.4"
@@ -29,12 +29,12 @@ lettre = { version = "0.11.23", default-features = false, features = ["smtp-tran
 indexmap = { version = "2.14.2", features = ["serde"] }
 mime_guess = "2.0.5"
 minijinja = { version = "3.0.4", features = ["json", "urlencode", "loop_controls", "serde", "preserve_order"] }
-qrcode = { version = "0.14", default-features = false }
+qrcode = { version = "0.15", default-features = false }
 rand = "0.10"
 regex = "1.13.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls", "multipart", "query", "form"] }
 roxmltree = "0.21.2"
-rusqlite = { version = "0.41.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 rust-embed = "8.13.0"
 rustix = { version = "1.1.6", features = ["fs", "process", "termios", "thread"] }
 scrypt = "0.12"
